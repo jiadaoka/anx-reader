@@ -13,7 +13,7 @@ import 'package:path/path.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 // Current app database version
-const int currentDbVersion = 9;
+const int currentDbVersion = 10;
 
 const createBookSQL = '''
 CREATE TABLE tb_books (
@@ -544,6 +544,15 @@ class DBHelper {
         await db.execute(
             'ALTER TABLE tb_scene_tasks ADD COLUMN source_paragraph_text TEXT');
         await db.execute(createSceneIllustrationSQL);
+        continue case9;
+      case9:
+      case 9:
+        // 目录解析：按书绑定规则、切割时的快照、解析方式与原始 TXT 副本
+        await db.execute('ALTER TABLE tb_books ADD COLUMN split_rule_id TEXT');
+        await db.execute('ALTER TABLE tb_books ADD COLUMN split_snapshot TEXT');
+        await db.execute('ALTER TABLE tb_books ADD COLUMN split_method TEXT');
+        await db.execute('ALTER TABLE tb_books ADD COLUMN source_txt_path TEXT');
+        await db.execute('ALTER TABLE tb_books ADD COLUMN source_txt_size INTEGER');
     }
 
     if (oldVersion != 0 && Prefs().webdavStatus) {

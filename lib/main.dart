@@ -12,6 +12,7 @@ import 'package:anx_reader/models/window_info.dart';
 import 'package:anx_reader/page/home_page.dart';
 import 'package:anx_reader/page/migration_page.dart';
 import 'package:anx_reader/service/book_player/book_player_server.dart';
+import 'package:anx_reader/service/chapter_split_rule_store.dart';
 import 'package:anx_reader/service/network/http_proxy_overrides.dart';
 import 'package:anx_reader/service/tts/tts_handler.dart';
 import 'package:anx_reader/utils/get_path/macos_migration.dart';
@@ -41,6 +42,7 @@ MigrationCheckResult? _migrationCheckResult;
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Prefs().initPrefs();
+  ChapterSplitRuleStore.ensureReady();
   HttpOverrides.global = AnxHttpProxyOverrides();
 
   // Initialize desktop window with validated position

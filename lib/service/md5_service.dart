@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:isolate';
+
 import 'package:anx_reader/models/book.dart';
 import 'package:anx_reader/dao/book.dart';
 import 'package:anx_reader/models/import_file_check.dart';
@@ -26,6 +28,15 @@ class MD5Service {
 
   static Future<Book?> checkDuplicateByMd5(String md5) async {
     return await bookDao.getBookByMd5(md5);
+  }
+
+  /// 在后台 isolate 里计算 md5，避免导入大文件时在 UI isolate 上做哈希。
+  static Future<String?> calculateFileMd5InBackground(String filePath) async {
+    try {
+      return await Isolate.run(() => calculateFileMd5(filePath));
+    } catch (_) {
+      return calculateFileMd5(filePath);
+    }
   }
 
   static Future<MD5CalculationResult> batchCalculateMd5(List<Book> books,

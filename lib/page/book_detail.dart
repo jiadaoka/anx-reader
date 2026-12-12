@@ -4,6 +4,7 @@ import 'dart:ui';
 
 import 'package:anx_reader/dao/book.dart';
 import 'package:anx_reader/dao/reading_time.dart';
+import 'package:anx_reader/enums/chapter_split_method.dart';
 import 'package:anx_reader/enums/hint_key.dart';
 import 'package:anx_reader/enums/sync_direction.dart';
 import 'package:anx_reader/enums/sync_trigger.dart';
@@ -11,14 +12,17 @@ import 'package:anx_reader/l10n/generated/L10n.dart';
 import 'package:anx_reader/models/book.dart';
 import 'package:anx_reader/models/reading_time.dart';
 import 'package:anx_reader/models/tag.dart';
+import 'package:anx_reader/page/reparse_toc_page.dart';
 import 'package:anx_reader/providers/sync.dart';
 import 'package:anx_reader/providers/book_list.dart';
 import 'package:anx_reader/providers/tags.dart';
 import 'package:anx_reader/service/book.dart';
+import 'package:anx_reader/service/txt_source_store.dart';
 import 'package:anx_reader/utils/date/convert_seconds.dart';
 import 'package:anx_reader/utils/get_path/get_base_path.dart';
 import 'package:anx_reader/utils/log/common.dart';
 import 'package:anx_reader/utils/color/hash_color.dart';
+import 'package:anx_reader/utils/format_size.dart';
 import 'package:anx_reader/widgets/bookshelf/book_cover.dart';
 import 'package:anx_reader/widgets/common/async_skeleton_wrapper.dart';
 import 'package:anx_reader/widgets/common/container/filled_container.dart';
@@ -48,6 +52,7 @@ class _BookDetailState extends ConsumerState<BookDetail> {
   bool _isCollapsed = false;
   final TextEditingController _newTagController = TextEditingController();
   Color? _pendingTagColor;
+  int? _sourceTxtSize;
 
   String get _bookFileFormat {
     final extension = path.extension(_book.filePath).replaceFirst('.', '');
@@ -62,12 +67,115 @@ class _BookDetailState extends ConsumerState<BookDetail> {
     super.initState();
     rating = widget.book.rating;
     _book = widget.book;
+    _loadSourceTxtSize();
+  }
+
+  Future<void> _loadSourceTxtSize() async {
+    final size = await TxtSourceStore.sizeOf(widget.book.sourceTxtPath);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _sourceTxtSize = size;
+    });
   }
 
   @override
   void dispose() {
     _newTagController.dispose();
     super.dispose();
+  }
+
+  Future<void> _openReparseToc() async {
+    final refreshed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (context) => ReparseTocPage(book: widget.book),
+      ),
+    );
+    if (refreshed == true && mounted) {
+      await ref.read(bookListProvider.notifier).refresh();
+      await _loadSourceTxtSize();
+      setState(() {});
+    }
+  }
+
+  Widget _buildSplitInfo() {
+    final l10n = L10n.of(context);
+    final copySize = _sourceTxtSize;
+    final copyUsable = copySize != null;
+    final ruleSnapshot = widget.book.splitSnapshot;
+    final method = widget.book.splitMethod;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FilledContainer(
+          margin: const EdgeInsets.symmetric(vertical: 10),
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    l10n.tocParsing,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: copyUsable ? _openReparseToc : null,
+                    child: Text(l10n.tocReparse),
+                  ),
+                ],
+              ),
+              if (ruleSnapshot != null) ...[
+                Text(
+                  ruleSnapshot.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  ruleSnapshot.pattern,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(fontFamily: 'monospace'),
+                ),
+              ] else
+                Text(
+                  method == ChapterSplitMethod.lengthCut
+                      ? l10n.tocRuleLengthCut
+                      : l10n.tocRuleNotRecorded,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+            ],
+          ),
+        ),
+        FilledContainer(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Text(
+                l10n.tocSourceCopy,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const Spacer(),
+              Text(
+                copyUsable
+                    ? formatFileSize(copySize!)
+                    : l10n.tocSourceCopyNone,
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 
   @override
@@ -845,6 +953,8 @@ class _BookDetailState extends ConsumerState<BookDetail> {
                                     buildEditButton(),
                                     const SizedBox(height: 5),
                                     buildBookStatistics(),
+                                    const SizedBox(height: 15),
+                                    _buildSplitInfo(),
                                   ],
                                 ),
                               ),
@@ -868,6 +978,8 @@ class _BookDetailState extends ConsumerState<BookDetail> {
                               const SizedBox(height: 5),
                               buildBookStatistics(),
                               const SizedBox(height: 15),
+                              _buildSplitInfo(),
+                              const SizedBox(height: 5),
                               buildMoreDetail(),
                             ],
                           );

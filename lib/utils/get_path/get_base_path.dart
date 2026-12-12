@@ -69,6 +69,7 @@ void initBasePath() async {
   final coverDir = getCoverDir();
   final fontDir = getFontDir();
   final bgimgDir = getBgimgDir();
+  final txtSourceDir = getTxtSourceDir();
   if (!fileDir.existsSync()) {
     fileDir.createSync(recursive: true);
   }
@@ -80,6 +81,9 @@ void initBasePath() async {
   }
   if (!bgimgDir.existsSync()) {
     bgimgDir.createSync(recursive: true);
+  }
+  if (!txtSourceDir.existsSync()) {
+    txtSourceDir.createSync(recursive: true);
   }
 }
 
@@ -107,4 +111,10 @@ Directory getFileDir({String? path}) {
 Directory getBgimgDir({String? path}) {
   path ??= documentPath;
   return Directory('$path${Platform.pathSeparator}bgimg');
+}
+
+/// 导入时保留的原始 TXT 副本目录；不参与同步、备份、迁移与占用统计。
+Directory getTxtSourceDir({String? path}) {
+  path ??= documentPath;
+  return Directory('$path${Platform.pathSeparator}txt_source');
 }

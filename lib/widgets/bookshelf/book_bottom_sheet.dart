@@ -14,6 +14,8 @@ import 'package:anx_reader/providers/sync_status.dart';
 import 'package:anx_reader/service/convert_to_epub/txt/convert_from_txt.dart';
 import 'package:anx_reader/service/md5_service.dart';
 import 'package:anx_reader/service/book.dart';
+import 'package:anx_reader/service/txt_source_store.dart';
+import 'package:anx_reader/utils/book_file_name.dart';
 import 'package:anx_reader/utils/get_path/get_base_path.dart';
 import 'package:anx_reader/utils/share_file.dart';
 import 'package:anx_reader/utils/toast/common.dart';
@@ -51,12 +53,24 @@ class BookBottomSheet extends ConsumerWidget {
         description: book.description,
         rating: book.rating,
         md5: book.md5,
+        splitRuleId: book.splitRuleId,
+        splitSnapshot: book.splitSnapshot,
+        splitMethod: book.splitMethod,
+        sourceTxtPath: book.sourceTxtPath,
+        sourceTxtSize: book.sourceTxtSize,
         createTime: book.createTime,
         updateTime: DateTime.now(),
       ));
       ref.read(bookListProvider.notifier).refresh();
-      File(book.fileFullPath).delete();
-      File(book.coverFullPath).delete();
+      final file = File(book.fileFullPath);
+      if (file.existsSync()) {
+        file.deleteSync();
+      }
+      final coverFile = File(book.coverFullPath);
+      if (coverFile.existsSync()) {
+        coverFile.deleteSync();
+      }
+      await TxtSourceStore.delete(book.sourceTxtPath);
     }
 
     void handleDetail(BuildContext context) {
@@ -186,6 +200,12 @@ class BookBottomSheet extends ConsumerWidget {
                 L10n.of(context).bookBottomSheetReplaceWarning,
                 style: const TextStyle(color: Colors.red),
               ),
+              if (book.sourceTxtPath != null &&
+                  book.sourceTxtPath!.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(L10n.of(context).tocReplaceRemovesCopy),
+                ),
             ],
           ),
           actions: [
@@ -207,46 +227,72 @@ class BookBottomSheet extends ConsumerWidget {
 
       if (confirm != true) return;
 
+      String? newSourceTxtPath;
+      File? convertedEpub;
+      var updated = false;
       try {
-        String extension = p.extension(newFile.name);
+        final isTxt = p.extension(newFile.name).toLowerCase() == '.txt';
+
         File fileToProcess = newFileObj;
+        TxtImportOutcome? txtOutcome;
 
         // Convert TXT to EPUB if needed
-        if (extension.toLowerCase() == '.txt') {
-          fileToProcess = await convertFromTxt(newFileObj);
-          extension = '.epub';
+        if (isTxt) {
+          newSourceTxtPath =
+              await TxtSourceStore.copyIntoStore(newFileObj.path);
+          txtOutcome = await convertFromTxt(newFileObj);
+          fileToProcess = txtOutcome.epubFile;
+          convertedEpub = fileToProcess;
         }
 
-        String title = book.title;
-        String nameWithoutExtension =
-            '${title.length > 20 ? title.substring(0, 20) : title}-${DateTime.now().millisecondsSinceEpoch}'
-                .replaceAll(RegExp(r'[<>:"/\\|?*]'), '_')
-                .replaceAll('\n', '')
-                .replaceAll('\r', '')
-                .trim();
-        String newFileName = '$nameWithoutExtension$extension';
-        String newRelativePath = 'file/$newFileName';
-        String newDestPath = getBasePath(newRelativePath);
+        final extension = isTxt ? '.epub' : p.extension(newFile.name);
+        final newFileName = '${buildBookFileStem(book.title)}$extension';
+        final newRelativePath = 'file/$newFileName';
+        final newDestPath = getBasePath(newRelativePath);
 
         // Copy new file
         await fileToProcess.copy(newDestPath);
 
-        // Calculate MD5
-        String? newMd5 = await MD5Service.calculateFileMd5(newDestPath);
+        final newSourceTxtSize = newSourceTxtPath == null
+            ? null
+            : await TxtSourceStore.sizeOf(newSourceTxtPath);
 
-        // Update DB
-        await bookDao.updateBook(book.copyWith(
-          filePath: newRelativePath,
-          md5: newMd5,
-          updateTime: DateTime.now(),
-        ));
+        // TXT 的 file_md5 与导入一致取原 TXT，其它格式取新文件本身。
+        final String? newMd5 = isTxt
+            ? await MD5Service.calculateFileMd5(newFileObj.path)
+            : await MD5Service.calculateFileMd5(newDestPath);
+
+        final oldFullPath = book.fileFullPath;
+        final oldSourceTxtPath = book.sourceTxtPath;
+
+        book.filePath = newRelativePath;
+        book.md5 = newMd5;
+        if (isTxt) {
+          book.splitRuleId = txtOutcome?.rule?.id;
+          book.splitSnapshot = txtOutcome?.snapshot;
+          book.splitMethod = txtOutcome?.method;
+          book.sourceTxtPath = newSourceTxtPath;
+          book.sourceTxtSize = newSourceTxtSize;
+        } else {
+          book.splitRuleId = null;
+          book.splitSnapshot = null;
+          book.splitMethod = null;
+          book.sourceTxtPath = null;
+          book.sourceTxtSize = null;
+        }
+        await bookDao.updateBook(book);
+        updated = true;
 
         // Delete old file if path is different
-        if (book.fileFullPath != newDestPath) {
-          final oldFile = File(book.fileFullPath);
+        if (oldFullPath != newDestPath) {
+          final oldFile = File(oldFullPath);
           if (await oldFile.exists()) {
             await oldFile.delete();
           }
+        }
+        if (oldSourceTxtPath != null &&
+            oldSourceTxtPath != book.sourceTxtPath) {
+          await TxtSourceStore.delete(oldSourceTxtPath);
         }
 
         // Clean up temporary file if TXT conversion happened
@@ -263,6 +309,18 @@ class BookBottomSheet extends ConsumerWidget {
           ref.read(syncProvider.notifier).syncData(SyncDirection.upload, ref);
         }
       } catch (e) {
+        if (!updated) {
+          await TxtSourceStore.delete(newSourceTxtPath);
+          if (convertedEpub != null) {
+            try {
+              if (await convertedEpub.exists()) {
+                await convertedEpub.delete();
+              }
+            } catch (_) {
+              // 清理失败不影响替换本身的失败提示
+            }
+          }
+        }
         AnxToast.show(
             L10n.of(context).bookBottomSheetReplaceFailed(e.toString()));
       }

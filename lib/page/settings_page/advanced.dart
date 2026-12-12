@@ -3,7 +3,6 @@ import 'package:anx_reader/dao/book.dart';
 import 'package:anx_reader/l10n/generated/L10n.dart';
 import 'package:anx_reader/models/md5_statistics.dart';
 import 'package:anx_reader/page/settings_page/search_engines.dart';
-import 'package:anx_reader/page/settings_page/subpage/chapter_split_rules_page.dart';
 import 'package:anx_reader/page/settings_page/subpage/log_page.dart';
 import 'package:anx_reader/page/changelog_screen.dart';
 import 'package:anx_reader/page/onboarding_screen.dart';
@@ -50,22 +49,6 @@ class _AdvancedSettingState extends State<AdvancedSetting> {
   Widget build(BuildContext context) {
     return settingsSections(
       sections: [
-        SettingsSection(
-          title: Text(L10n.of(context).eBookProcess),
-          tiles: [
-            SettingsTile.navigation(
-              leading: const Icon(Icons.auto_stories_outlined),
-              title: Text(L10n.of(context).chapterSplitting),
-              onPressed: (_) {
-                Navigator.of(context).push(
-                  CupertinoPageRoute(
-                    builder: (context) => const ChapterSplitRulesPage(),
-                  ),
-                );
-              },
-            ),
-          ],
-        ),
         SettingsSection(
           title: Text(L10n.of(context).settingsAdvancedLog),
           tiles: [

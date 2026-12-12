@@ -28,8 +28,6 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:anx_reader/models/bgimg.dart';
 import 'package:anx_reader/models/book_style.dart';
-import 'package:anx_reader/models/chapter_split_presets.dart';
-import 'package:anx_reader/models/chapter_split_rule.dart';
 import 'package:anx_reader/models/font_model.dart';
 import 'package:anx_reader/models/book_notes_state.dart';
 import 'package:anx_reader/models/read_theme.dart';
@@ -67,9 +65,6 @@ class Prefs extends ChangeNotifier {
     initPrefs();
   }
 
-  static const String _chapterSplitSelectedRuleKey =
-      'chapterSplitSelectedRuleId';
-  static const String _chapterSplitCustomRulesKey = 'chapterSplitCustomRules';
   static const String _statisticsDashboardTilesKey = 'statisticsDashboardTiles';
   static const String _enabledAiToolsKey = 'enabledAiTools';
   static const String _userPromptsKey = 'userPrompts';
@@ -697,118 +692,6 @@ class Prefs extends ChangeNotifier {
       );
     }
     return ReadingRules.fromJson(rulesJson);
-  }
-
-  List<ChapterSplitRule> get chapterSplitCustomRules {
-    final raw = prefs.getString(_chapterSplitCustomRulesKey);
-    if (raw == null || raw.isEmpty) {
-      return const [];
-    }
-
-    try {
-      final decoded = jsonDecode(raw) as List<dynamic>;
-      return decoded.map((entry) {
-        if (entry is Map<String, dynamic>) {
-          return ChapterSplitRule.fromMap(entry);
-        }
-        if (entry is Map) {
-          return ChapterSplitRule.fromMap(Map<String, dynamic>.from(entry));
-        }
-        throw const FormatException('Invalid chapter split rule entry');
-      }).toList();
-    } catch (e) {
-      AnxLog.warning('Prefs: Failed to decode custom chapter split rules. $e');
-
-      return const [];
-    }
-  }
-
-  set chapterSplitCustomRules(List<ChapterSplitRule> rules) {
-    final encoded = jsonEncode(rules.map((rule) => rule.toMap()).toList());
-    prefs.setString(_chapterSplitCustomRulesKey, encoded);
-    notifyListeners();
-  }
-
-  List<ChapterSplitRule> get allChapterSplitRules {
-    return [
-      ...builtinChapterSplitRules,
-      ...chapterSplitCustomRules,
-    ];
-  }
-
-  String? get _storedChapterSplitRuleId {
-    return prefs.getString(_chapterSplitSelectedRuleKey);
-  }
-
-  set _storedChapterSplitRuleId(String? id) {
-    if (id == null) {
-      prefs.remove(_chapterSplitSelectedRuleKey);
-    } else {
-      prefs.setString(_chapterSplitSelectedRuleKey, id);
-    }
-    notifyListeners();
-  }
-
-  ChapterSplitRule get activeChapterSplitRule {
-    final selectedId = _storedChapterSplitRuleId;
-
-    if (selectedId != null) {
-      final builtin = findBuiltinChapterSplitRuleById(selectedId);
-      if (builtin != null) {
-        try {
-          builtin.buildRegExp();
-          return builtin;
-        } catch (_) {}
-      }
-
-      final custom = chapterSplitCustomRules
-          .where((rule) => rule.id == selectedId)
-          .toList();
-      if (custom.isNotEmpty) {
-        final rule = custom.first;
-        try {
-          rule.buildRegExp();
-          return rule;
-        } catch (_) {}
-      }
-    }
-
-    return getDefaultChapterSplitRule();
-  }
-
-  void selectChapterSplitRule(String id) {
-    _storedChapterSplitRuleId = id;
-  }
-
-  String? get chapterSplitSelectedRuleId => _storedChapterSplitRuleId;
-
-  void saveCustomChapterSplitRule(ChapterSplitRule rule) {
-    if (rule.isBuiltin) {
-      return;
-    }
-
-    final rules = List<ChapterSplitRule>.from(chapterSplitCustomRules);
-    final index = rules.indexWhere((existing) => existing.id == rule.id);
-
-    if (index >= 0) {
-      rules[index] = rule;
-    } else {
-      rules.add(rule);
-    }
-
-    chapterSplitCustomRules = rules;
-  }
-
-  void deleteCustomChapterSplitRule(String id) {
-    final rules = chapterSplitCustomRules
-        .where((rule) => rule.id != id)
-        .toList(growable: false);
-
-    chapterSplitCustomRules = rules;
-
-    if (_storedChapterSplitRuleId == id) {
-      _storedChapterSplitRuleId = kDefaultChapterSplitRuleId;
-    }
   }
 
   set windowInfo(WindowInfo info) {

@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:anx_reader/service/convert_to_epub/generate_toc.dart';
 import 'package:anx_reader/service/convert_to_epub/section.dart';
-import 'package:anx_reader/utils/get_path/get_temp_dir.dart';
 import 'package:anx_reader/utils/log/common.dart';
 import 'package:archive/archive_io.dart';
 import 'package:uuid/uuid.dart';
@@ -20,10 +19,11 @@ Future<File> createEpub(
   String titleString,
   String authorString,
   // List<String> chapters,
-  List<Section> sections,
-) async {
+  List<Section> sections, {
+  required String cacheDirPath,
+}) async {
   // create epub
-  final cacheDir = await getAnxTempDir();
+  final cacheDir = Directory(cacheDirPath);
   final epubDir = Directory('${cacheDir.path}/$titleString');
   if (epubDir.existsSync()) {
     epubDir.deleteSync(recursive: true);

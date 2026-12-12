@@ -1,10 +1,10 @@
-import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/l10n/generated/L10n.dart';
-import 'package:anx_reader/models/chapter_split_presets.dart';
 import 'package:anx_reader/models/chapter_split_rule.dart';
+import 'package:anx_reader/service/chapter_split_rule_store.dart';
 import 'package:anx_reader/widgets/common/container/filled_container.dart';
 import 'package:flutter/material.dart';
 
+/// 规则库：全部规则单列展示，可启停、拖动排序、逐行编辑。
 class ChapterSplitRulesPage extends StatefulWidget {
   const ChapterSplitRulesPage({super.key});
 
@@ -12,17 +12,8 @@ class ChapterSplitRulesPage extends StatefulWidget {
   State<ChapterSplitRulesPage> createState() => _ChapterSplitRulesPageState();
 }
 
-class _RuleEntry {
-  _RuleEntry({required this.rule, required this.evaluation});
-
-  final ChapterSplitRule rule;
-  final ChapterSplitRuleEvaluation evaluation;
-}
-
 class _ChapterSplitRulesPageState extends State<ChapterSplitRulesPage> {
-  late String _selectedRuleId;
-  List<_RuleEntry> _builtinRules = const <_RuleEntry>[];
-  List<_RuleEntry> _customRules = const <_RuleEntry>[];
+  List<ChapterSplitRule> _rules = const [];
 
   @override
   void initState() {
@@ -30,63 +21,232 @@ class _ChapterSplitRulesPageState extends State<ChapterSplitRulesPage> {
     _refreshRules();
   }
 
-  Future<void> _refreshRules() async {
-    final prefs = Prefs();
-    final activeRule = prefs.activeChapterSplitRule;
-    final storedId = prefs.chapterSplitSelectedRuleId;
-
+  void _refreshRules() {
     setState(() {
-      _selectedRuleId = storedId ?? activeRule.id;
-      _builtinRules = builtinChapterSplitRules
-          .map((rule) => _RuleEntry(
-                rule: rule,
-                evaluation: rule.evaluateSamples(),
-              ))
-          .toList(growable: false);
-      _customRules = prefs.chapterSplitCustomRules
-          .map((rule) => _RuleEntry(
-                rule: rule,
-                evaluation: rule.evaluateSamples(),
-              ))
-          .toList(growable: false);
+      _rules = ChapterSplitRuleStore.load();
     });
   }
 
   Future<void> _onAddRule() async {
-    final rule = await Navigator.of(context).push<ChapterSplitRule>(
+    final result = await Navigator.of(context).push<ChapterSplitRuleEditorResult>(
       MaterialPageRoute(
         builder: (context) => const ChapterSplitRuleEditorPage(),
       ),
     );
-
-    if (rule == null) {
-      return;
-    }
-
-    Prefs().saveCustomChapterSplitRule(rule);
-    await _refreshRules();
+    _applyEditorResult(result);
   }
 
   Future<void> _onEditRule(ChapterSplitRule rule) async {
-    final updatedRule = await Navigator.of(context).push<ChapterSplitRule>(
+    final result = await Navigator.of(context).push<ChapterSplitRuleEditorResult>(
       MaterialPageRoute(
         builder: (context) => ChapterSplitRuleEditorPage(rule: rule),
       ),
     );
-
-    if (updatedRule == null) {
-      return;
-    }
-
-    Prefs().saveCustomChapterSplitRule(updatedRule);
-    await _refreshRules();
+    _applyEditorResult(result);
   }
 
-  Future<void> _onDeleteRule(ChapterSplitRule rule) async {
+  void _applyEditorResult(ChapterSplitRuleEditorResult? result) {
+    if (result == null) {
+      return;
+    }
+    if (result.rule != null) {
+      ChapterSplitRuleStore.saveRule(result.rule!);
+    }
+    _refreshRules();
+  }
+
+  void _onToggleRule(ChapterSplitRule rule, bool enabled) {
+    ChapterSplitRuleStore.setEnabled(rule.id, enabled);
+    _refreshRules();
+  }
+
+  void _onReorder(int oldIndex, int newIndex) {
+    if (newIndex > oldIndex) {
+      newIndex -= 1;
+    }
+    final ids = _rules.map((rule) => rule.id).toList();
+    final moved = ids.removeAt(oldIndex);
+    ids.insert(newIndex, moved);
+    ChapterSplitRuleStore.reorder(ids);
+    _refreshRules();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(L10n.of(context).tocParsing),
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: ReorderableListView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              itemCount: _rules.length,
+              onReorder: _onReorder,
+              itemBuilder: (context, index) {
+                final rule = _rules[index];
+                return _buildRuleRow(context, rule, index);
+              },
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _onAddRule,
+                  icon: const Icon(Icons.add_circle_outline),
+                  label: Text(L10n.of(context).tocRuleNew),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRuleRow(
+    BuildContext context,
+    ChapterSplitRule rule,
+    int index,
+  ) {
+    return FilledContainer(
+      key: ValueKey(rule.id),
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        child: Row(
+          children: [
+            ReorderableDragStartListener(
+              index: index,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 4),
+                child: Icon(Icons.drag_handle),
+              ),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    rule.name,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    rule.pattern,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(fontFamily: 'monospace'),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: L10n.of(context).commonEdit,
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () => _onEditRule(rule),
+            ),
+            Switch(
+              value: rule.enabled,
+              onChanged: (value) => _onToggleRule(rule, value),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 规则配置页的返回结果：保存后的规则；页内删除时为空。
+class ChapterSplitRuleEditorResult {
+  const ChapterSplitRuleEditorResult.saved(ChapterSplitRule this.rule);
+
+  const ChapterSplitRuleEditorResult.deleted() : rule = null;
+
+  final ChapterSplitRule? rule;
+}
+
+/// 规则配置：名称、标题正则与两个匹配选项；不校验正则合法性。
+class ChapterSplitRuleEditorPage extends StatefulWidget {
+  const ChapterSplitRuleEditorPage({super.key, this.rule});
+
+  final ChapterSplitRule? rule;
+
+  @override
+  State<ChapterSplitRuleEditorPage> createState() =>
+      _ChapterSplitRuleEditorPageState();
+}
+
+class _ChapterSplitRuleEditorPageState
+    extends State<ChapterSplitRuleEditorPage> {
+  late final TextEditingController _nameController;
+  late final TextEditingController _patternController;
+  late final String _ruleId;
+  late bool _caseSensitive;
+  late bool _multiLine;
+
+  @override
+  void initState() {
+    super.initState();
+    final rule = widget.rule;
+    _ruleId = rule?.id ?? 'custom_${DateTime.now().millisecondsSinceEpoch}';
+    _nameController = TextEditingController(text: rule?.name ?? '');
+    _patternController = TextEditingController(text: rule?.pattern ?? '');
+    _caseSensitive = rule?.caseSensitive ?? false;
+    _multiLine = rule?.multiLine ?? true;
+    _nameController.addListener(_onFieldChanged);
+    _patternController.addListener(_onFieldChanged);
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _patternController.dispose();
+    super.dispose();
+  }
+
+  void _onFieldChanged() {
+    setState(() {});
+  }
+
+  bool get _canSave =>
+      _nameController.text.trim().isNotEmpty &&
+      _patternController.text.trim().isNotEmpty;
+
+  void _onSave() {
+    if (!_canSave) {
+      return;
+    }
+    final existing = widget.rule;
+    final rule = ChapterSplitRule(
+      id: _ruleId,
+      name: _nameController.text.trim(),
+      pattern: _patternController.text.trim(),
+      caseSensitive: _caseSensitive,
+      multiLine: _multiLine,
+      enabled: existing?.enabled ?? true,
+      order: existing?.order ?? 0,
+    );
+    Navigator.of(context).pop(ChapterSplitRuleEditorResult.saved(rule));
+  }
+
+  Future<void> _onDelete() async {
+    final rule = widget.rule;
+    if (rule == null) {
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(L10n.of(context).deleteCustomRule),
+        title: Text(L10n.of(context).tocRuleDeleteTitle),
         content: Text(L10n.of(context).removeRule(rule.name)),
         actions: [
           TextButton(
@@ -107,363 +267,20 @@ class _ChapterSplitRulesPageState extends State<ChapterSplitRulesPage> {
     if (confirmed != true) {
       return;
     }
-
-    Prefs().deleteCustomChapterSplitRule(rule.id);
-    await _refreshRules();
-  }
-
-  void _onSelectRule(String id) {
-    Prefs().selectChapterSplitRule(id);
-    setState(() {
-      _selectedRuleId = id;
-    });
-  }
-
-  Widget _buildRuleSection({
-    required String title,
-    required List<_RuleEntry> rules,
-    required bool allowActions,
-  }) {
-    if (rules.isEmpty) {
-      return const SizedBox.shrink();
+    ChapterSplitRuleStore.deleteRule(rule.id);
+    if (!mounted) {
+      return;
     }
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          ...rules.map((entry) => _buildRuleTile(
-                entry: entry,
-                allowActions: allowActions,
-              )),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRuleTile({
-    required _RuleEntry entry,
-    required bool allowActions,
-  }) {
-    final rule = entry.rule;
-    final evaluation = entry.evaluation;
-    final isSelected = _selectedRuleId == rule.id;
-
-    return FilledContainer(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Radio<String>(
-                  value: rule.id,
-                  groupValue: _selectedRuleId,
-                  onChanged: (_) => _onSelectRule(rule.id),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        rule.name,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 4),
-                      SelectableText(
-                        rule.pattern,
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(fontFamily: 'monospace'),
-                      ),
-                      if (!evaluation.isValid)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            evaluation.errorMessage ??
-                                L10n.of(context).invalidPattern,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                if (allowActions)
-                  Column(
-                    children: [
-                      IconButton(
-                        tooltip: L10n.of(context).commonEdit,
-                        icon: const Icon(Icons.edit_outlined),
-                        onPressed: () => _onEditRule(rule),
-                      ),
-                      IconButton(
-                        tooltip: L10n.of(context).commonDelete,
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () => _onDeleteRule(rule),
-                      ),
-                    ],
-                  ),
-              ],
-            ),
-            const Divider(height: 20),
-            Text(
-              L10n.of(context).samples,
-              style: Theme.of(context).textTheme.labelMedium,
-            ),
-            const SizedBox(height: 8),
-            ...evaluation.sampleMatches.map(
-              (sample) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      evaluation.isValid
-                          ? (sample.isMatch
-                              ? Icons.check_circle_outline
-                              : Icons.cancel_outlined)
-                          : Icons.error_outline,
-                      color: evaluation.isValid
-                          ? (sample.isMatch
-                              ? Colors.green
-                              : Theme.of(context).colorScheme.error)
-                          : Theme.of(context).colorScheme.error,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        sample.sample,
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            if (evaluation.sampleMatches.isEmpty)
-              Text(L10n.of(context).noSamplesProvided),
-            if (isSelected)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  L10n.of(context).currentlyInUse,
-                  style: Theme.of(context)
-                      .textTheme
-                      .labelMedium
-                      ?.copyWith(color: Theme.of(context).colorScheme.primary),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
+    Navigator.of(context).pop(const ChapterSplitRuleEditorResult.deleted());
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(L10n.of(context).chapterSplitting),
-      ),
-      body: ListView(
-        children: [
-          _buildRuleSection(
-            title: L10n.of(context).builtInRules,
-            rules: _builtinRules,
-            allowActions: false,
-          ),
-          _buildRuleSection(
-            title: L10n.of(context).customRules,
-            rules: _customRules,
-            allowActions: true,
-          ),
-          const SizedBox(height: 24),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: OutlinedButton.icon(
-              onPressed: _onAddRule,
-              icon: const Icon(Icons.add_circle_outline),
-              label: Text(L10n.of(context).addCustomRule),
-            ),
-          ),
-          const SizedBox(height: 24),
-        ],
-      ),
-    );
-  }
-}
-
-class ChapterSplitRuleEditorPage extends StatefulWidget {
-  const ChapterSplitRuleEditorPage({super.key, this.rule});
-
-  final ChapterSplitRule? rule;
-
-  @override
-  State<ChapterSplitRuleEditorPage> createState() =>
-      _ChapterSplitRuleEditorPageState();
-}
-
-class _ChapterSplitRuleEditorPageState
-    extends State<ChapterSplitRuleEditorPage> {
-  late TextEditingController _nameController;
-  late TextEditingController _patternController;
-  late TextEditingController _samplesController;
-  late bool _caseSensitive;
-  late bool _multiLine;
-  late String _ruleId;
-  ChapterSplitRuleEvaluation? _evaluation;
-  bool _localizedDefaultsApplied = false;
-  @override
-  void initState() {
-    super.initState();
-    final rule = widget.rule;
-    if (rule == null) {
-      _ruleId = 'custom_${DateTime.now().millisecondsSinceEpoch}';
-      _nameController = TextEditingController();
-      _patternController = TextEditingController();
-      _samplesController = TextEditingController();
-      _caseSensitive = false;
-      _multiLine = true;
-    } else {
-      _ruleId = rule.id;
-      _nameController = TextEditingController(text: rule.name);
-      _patternController = TextEditingController(text: rule.pattern);
-      _samplesController = TextEditingController(text: rule.samples.join('\n'));
-      _caseSensitive = rule.caseSensitive;
-      _multiLine = rule.multiLine;
-    }
-
-    _evaluate();
-
-    _patternController.addListener(_evaluate);
-    _samplesController.addListener(_evaluate);
-    _nameController.addListener(() {
-      setState(() {});
-    });
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_localizedDefaultsApplied) {
-      return;
-    }
-
-    if (widget.rule == null) {
-      final l10n = L10n.of(context);
-      if (_nameController.text.isEmpty) {
-        _nameController.text = l10n.newCustomRule;
-      }
-      if (_samplesController.text.isEmpty) {
-        _samplesController.text = 'Chapter 1: Beginning';
-      }
-    }
-
-    _localizedDefaultsApplied = true;
-    _evaluate();
-  }
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    _patternController.dispose();
-    _samplesController.dispose();
-    super.dispose();
-  }
-
-  void _evaluate() {
-    final samples = _currentSamples;
-    final rule = ChapterSplitRule(
-      id: _ruleId,
-      name: _nameController.text,
-      pattern: _patternController.text,
-      samples: samples,
-      caseSensitive: _caseSensitive,
-      multiLine: _multiLine,
-      isBuiltin: false,
-    );
-    setState(() {
-      _evaluation = rule.evaluateSamples();
-    });
-  }
-
-  List<String> get _currentSamples {
-    return _samplesController.text
-        .split('\n')
-        .map((line) => line.trim())
-        .where((line) => line.isNotEmpty)
-        .toList();
-  }
-
-  bool get _canSave {
-    if (_nameController.text.trim().isEmpty) {
-      return false;
-    }
-    if (_patternController.text.trim().isEmpty) {
-      return false;
-    }
-    if (_currentSamples.isEmpty) {
-      return false;
-    }
-    final evaluation = _evaluation;
-    return evaluation != null && evaluation.isValid;
-  }
-
-  void _onToggleCaseSensitive(bool? value) {
-    setState(() {
-      _caseSensitive = value ?? false;
-    });
-    _evaluate();
-  }
-
-  void _onToggleMultiLine(bool? value) {
-    setState(() {
-      _multiLine = value ?? true;
-    });
-    _evaluate();
-  }
-
-  void _onSave() {
-    if (!_canSave) {
-      return;
-    }
-
-    final rule = ChapterSplitRule(
-      id: _ruleId,
-      name: _nameController.text.trim(),
-      pattern: _patternController.text.trim(),
-      samples: _currentSamples,
-      caseSensitive: _caseSensitive,
-      multiLine: _multiLine,
-      isBuiltin: false,
-    );
-
-    Navigator.of(context).pop(rule);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final evaluation = _evaluation;
-
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.rule == null
-            ? L10n.of(context).newCustomRule
-            : L10n.of(context).editCustomRule),
+            ? L10n.of(context).tocRuleNew
+            : L10n.of(context).tocRuleConfig),
         actions: [
           TextButton(
             onPressed: _canSave ? _onSave : null,
@@ -477,97 +294,53 @@ class _ChapterSplitRuleEditorPageState
           TextField(
             controller: _nameController,
             decoration: InputDecoration(
-              labelText: L10n.of(context).ruleName,
+              labelText: L10n.of(context).tocRuleNameLabel,
             ),
           ),
           const SizedBox(height: 16),
           TextField(
             controller: _patternController,
+            maxLines: 4,
+            minLines: 2,
             decoration: InputDecoration(
-              labelText: L10n.of(context).regularExpression,
-              errorText: evaluation != null && !evaluation.isValid
-                  ? evaluation.errorMessage ?? L10n.of(context).invalidPattern
-                  : null,
-              helperText: L10n.of(context).dartStyleRegularExpression,
-            ),
-            maxLines: 3,
-            minLines: 1,
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: CheckboxListTile(
-                  value: _caseSensitive,
-                  onChanged: _onToggleCaseSensitive,
-                  title: Text(L10n.of(context).caseSensitive),
-                  controlAffinity: ListTileControlAffinity.leading,
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: CheckboxListTile(
-                  value: _multiLine,
-                  onChanged: _onToggleMultiLine,
-                  title: Text(L10n.of(context).multiLine),
-                  controlAffinity: ListTileControlAffinity.leading,
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _samplesController,
-            decoration: InputDecoration(
-              labelText: L10n.of(context).samplesOnePerLine,
+              labelText: L10n.of(context).tocRulePatternLabel,
               alignLabelWithHint: true,
             ),
-            minLines: 5,
-            maxLines: 10,
           ),
-          const SizedBox(height: 24),
-          if (evaluation != null)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  L10n.of(context).testResults,
-                  style: Theme.of(context).textTheme.titleMedium,
+          const SizedBox(height: 8),
+          SwitchListTile(
+            value: _caseSensitive,
+            onChanged: (value) {
+              setState(() {
+                _caseSensitive = value;
+              });
+            },
+            title: Text(L10n.of(context).caseSensitive),
+            contentPadding: EdgeInsets.zero,
+          ),
+          SwitchListTile(
+            value: _multiLine,
+            onChanged: (value) {
+              setState(() {
+                _multiLine = value;
+              });
+            },
+            title: Text(L10n.of(context).multiLine),
+            contentPadding: EdgeInsets.zero,
+          ),
+          if (widget.rule != null) ...[
+            const SizedBox(height: 24),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: _onDelete,
+                style: TextButton.styleFrom(
+                  foregroundColor: Theme.of(context).colorScheme.error,
                 ),
-                const SizedBox(height: 12),
-                ...evaluation.sampleMatches.map(
-                  (sample) => Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          evaluation.isValid
-                              ? (sample.isMatch
-                                  ? Icons.check_circle_outline
-                                  : Icons.cancel_outlined)
-                              : Icons.error_outline,
-                          color: evaluation.isValid
-                              ? (sample.isMatch
-                                  ? Colors.green
-                                  : Theme.of(context).colorScheme.error)
-                              : Theme.of(context).colorScheme.error,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(sample.sample),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                if (evaluation.sampleMatches.isEmpty)
-                  Text(L10n.of(context).noSamples),
-              ],
+                child: Text(L10n.of(context).tocRuleDelete),
+              ),
             ),
+          ],
         ],
       ),
     );

@@ -1,5 +1,7 @@
 import 'package:anx_reader/dao/base_dao.dart';
+import 'package:anx_reader/enums/chapter_split_method.dart';
 import 'package:anx_reader/models/book.dart';
+import 'package:anx_reader/models/chapter_split_snapshot.dart';
 
 class BookDao extends BaseDao {
   BookDao();
@@ -110,6 +112,31 @@ class BookDao extends BaseDao {
       {
         'file_md5': md5,
         'update_time': DateTime.now().toIso8601String(),
+      },
+      where: 'id = ?',
+      whereArgs: [bookId],
+    );
+  }
+
+  /// 重解析成功后换文件并重置阅读进度。
+  ///
+  /// 有意不写 `update_time` 与 `file_md5`：前者影响书架排序与最近阅读，
+  /// 后者被笔记匹配当作指纹。
+  Future<void> updateAfterReparse({
+    required int bookId,
+    required String filePath,
+    required String splitRuleId,
+    required ChapterSplitSnapshot snapshot,
+  }) {
+    return update(
+      table,
+      {
+        'file_path': filePath,
+        'last_read_position': '',
+        'reading_percentage': 0.0,
+        'split_rule_id': splitRuleId,
+        'split_snapshot': snapshot.toJson(),
+        'split_method': ChapterSplitMethod.rule.storageValue,
       },
       where: 'id = ?',
       whereArgs: [bookId],

@@ -3,7 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('default chapter split pattern', () {
-    final pattern = getDefaultChapterSplitRule().buildRegExp();
+    final pattern = chapterSplitSeedRules
+        .firstWhere((rule) => rule.id == 'anx_default_chapter_rule')
+        .buildRegExp();
 
     test('matches headings with trailing ASCII whitespace', () {
       expect(pattern.hasMatch('第一章 '), isTrue);

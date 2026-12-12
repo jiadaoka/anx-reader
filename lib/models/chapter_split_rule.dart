@@ -1,97 +1,29 @@
 import 'dart:convert';
 
-class ChapterSplitSampleMatch {
-  const ChapterSplitSampleMatch({
-    required this.sample,
-    required this.isMatch,
-  });
-
-  final String sample;
-  final bool isMatch;
-}
-
-class ChapterSplitRuleEvaluation {
-  const ChapterSplitRuleEvaluation({
-    required this.isValid,
-    this.errorMessage,
-    required this.sampleMatches,
-  });
-
-  final bool isValid;
-  final String? errorMessage;
-  final List<ChapterSplitSampleMatch> sampleMatches;
-}
-
+/// 一条 TXT 目录解析规则。
+///
+/// [id] 在规则库内唯一，编辑规则时保持不变；[order] 决定展示顺序，
+/// 同分时也用它取靠前的规则。
 class ChapterSplitRule {
   const ChapterSplitRule({
     required this.id,
     required this.name,
     required this.pattern,
-    required this.samples,
     this.caseSensitive = false,
     this.multiLine = true,
-    this.isBuiltin = false,
+    this.enabled = true,
+    this.order = 0,
   });
 
   final String id;
   final String name;
   final String pattern;
-  final List<String> samples;
   final bool caseSensitive;
   final bool multiLine;
-  final bool isBuiltin;
+  final bool enabled;
+  final int order;
 
-  factory ChapterSplitRule.fromJson(String json) {
-    final Map<String, dynamic> data = jsonDecode(json) as Map<String, dynamic>;
-    return ChapterSplitRule.fromMap(data);
-  }
-
-  factory ChapterSplitRule.fromMap(Map<String, dynamic> map) {
-    return ChapterSplitRule(
-      id: map['id'] as String,
-      name: map['name'] as String,
-      pattern: map['pattern'] as String,
-      samples: (map['samples'] as List<dynamic>).cast<String>(),
-      caseSensitive: map['caseSensitive'] as bool? ?? false,
-      multiLine: map['multiLine'] as bool? ?? true,
-      isBuiltin: map['isBuiltin'] as bool? ?? false,
-    );
-  }
-
-  Map<String, dynamic> toMap() {
-    return {
-      'id': id,
-      'name': name,
-      'pattern': pattern,
-      'samples': samples,
-      'caseSensitive': caseSensitive,
-      'multiLine': multiLine,
-      'isBuiltin': isBuiltin,
-    };
-  }
-
-  String toJson() => jsonEncode(toMap());
-
-  ChapterSplitRule copyWith({
-    String? id,
-    String? name,
-    String? pattern,
-    List<String>? samples,
-    bool? caseSensitive,
-    bool? multiLine,
-    bool? isBuiltin,
-  }) {
-    return ChapterSplitRule(
-      id: id ?? this.id,
-      name: name ?? this.name,
-      pattern: pattern ?? this.pattern,
-      samples: samples ?? List<String>.from(this.samples),
-      caseSensitive: caseSensitive ?? this.caseSensitive,
-      multiLine: multiLine ?? this.multiLine,
-      isBuiltin: isBuiltin ?? this.isBuiltin,
-    );
-  }
-
+  /// 编译标题正则；正则非法时抛 [FormatException]。
   RegExp buildRegExp() {
     return RegExp(
       pattern,
@@ -100,31 +32,54 @@ class ChapterSplitRule {
     );
   }
 
-  ChapterSplitRuleEvaluation evaluateSamples({List<String>? overrideSamples}) {
-    final List<String> targetSamples = overrideSamples ?? samples;
-    try {
-      final regExp = buildRegExp();
-      final matches = targetSamples
-          .map((sample) => ChapterSplitSampleMatch(
-                sample: sample,
-                isMatch: regExp.hasMatch(sample),
-              ))
-          .toList();
-
-      return ChapterSplitRuleEvaluation(
-        isValid: true,
-        errorMessage: null,
-        sampleMatches: matches,
-      );
-    } on FormatException catch (error) {
-      return ChapterSplitRuleEvaluation(
-        isValid: false,
-        errorMessage: error.message,
-        sampleMatches: targetSamples
-            .map((sample) =>
-                ChapterSplitSampleMatch(sample: sample, isMatch: false))
-            .toList(),
-      );
-    }
+  ChapterSplitRule copyWith({
+    String? id,
+    String? name,
+    String? pattern,
+    bool? caseSensitive,
+    bool? multiLine,
+    bool? enabled,
+    int? order,
+  }) {
+    return ChapterSplitRule(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      pattern: pattern ?? this.pattern,
+      caseSensitive: caseSensitive ?? this.caseSensitive,
+      multiLine: multiLine ?? this.multiLine,
+      enabled: enabled ?? this.enabled,
+      order: order ?? this.order,
+    );
   }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'name': name,
+      'pattern': pattern,
+      'caseSensitive': caseSensitive,
+      'multiLine': multiLine,
+      'enabled': enabled,
+      'order': order,
+    };
+  }
+
+  /// 旧版本自定义规则里的 `samples` / `isBuiltin` 不参与解析，直接忽略。
+  factory ChapterSplitRule.fromMap(Map<String, dynamic> map) {
+    return ChapterSplitRule(
+      id: map['id'] as String,
+      name: map['name'] as String? ?? '',
+      pattern: map['pattern'] as String? ?? '',
+      caseSensitive: map['caseSensitive'] as bool? ?? false,
+      multiLine: map['multiLine'] as bool? ?? true,
+      enabled: map['enabled'] as bool? ?? true,
+      order: (map['order'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  factory ChapterSplitRule.fromJson(String json) {
+    return ChapterSplitRule.fromMap(jsonDecode(json) as Map<String, dynamic>);
+  }
+
+  String toJson() => jsonEncode(toMap());
 }

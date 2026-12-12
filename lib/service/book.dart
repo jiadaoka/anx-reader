@@ -8,6 +8,7 @@ import 'package:anx_reader/l10n/generated/L10n.dart';
 import 'package:anx_reader/main.dart';
 import 'package:anx_reader/models/book.dart';
 import 'package:anx_reader/models/current_reading_state.dart';
+import 'package:anx_reader/models/txt_import_info.dart';
 import 'package:anx_reader/page/home_page.dart';
 import 'package:anx_reader/page/iap_page.dart';
 import 'package:anx_reader/providers/ai_chat.dart';
@@ -19,6 +20,8 @@ import 'package:anx_reader/providers/book_list.dart';
 import 'package:anx_reader/providers/toc_search.dart';
 import 'package:anx_reader/service/convert_to_epub/txt/convert_from_txt.dart';
 import 'package:anx_reader/service/md5_service.dart';
+import 'package:anx_reader/service/txt_source_store.dart';
+import 'package:anx_reader/utils/book_file_name.dart';
 import 'package:anx_reader/utils/webView/anx_headless_webview.dart';
 import 'package:anx_reader/utils/env_var.dart';
 import 'package:anx_reader/utils/get_path/get_base_path.dart';
@@ -405,15 +408,31 @@ void _showImportDialog(
 }
 
 Future<void> importBook(File file, WidgetRef ref) async {
-  String? md5 = await MD5Service.calculateFileMd5(file.path);
+  String? md5 = await MD5Service.calculateFileMd5InBackground(file.path);
 
-  if (file.path.split('.').last == 'txt') {
-    final tempFile = await convertFromTxt(file);
-    file.deleteSync();
-    file = tempFile;
+  TxtImportInfo? txtInfo;
+  if (file.path.split('.').last.toLowerCase() == 'txt') {
+    String? copyPath;
+    try {
+      copyPath = await TxtSourceStore.copyIntoStore(file.path);
+      final outcome = await convertFromTxt(file);
+      file.deleteSync();
+      file = outcome.epubFile;
+      txtInfo = TxtImportInfo(
+        method: outcome.method,
+        ruleId: outcome.rule?.id,
+        snapshot: outcome.snapshot,
+        sourceTxtPath: copyPath,
+        sourceTxtSize:
+            copyPath == null ? null : await TxtSourceStore.sizeOf(copyPath),
+      );
+    } catch (e) {
+      await TxtSourceStore.delete(copyPath);
+      rethrow;
+    }
   }
 
-  await getBookMetadata(file, md5: md5, ref: ref);
+  await getBookMetadata(file, md5: md5, ref: ref, txtInfo: txtInfo);
   ref.read(bookListProvider.notifier).refresh();
 }
 
@@ -501,6 +520,7 @@ Future<void> saveBook(
   String? md5,
   String cover, {
   Book? provideBook,
+  TxtImportInfo? txtInfo,
 }) async {
   // Extract original filename (without extension)
   final fileNameWithoutExt = path.basenameWithoutExtension(file.path);
@@ -509,12 +529,7 @@ Future<void> saveBook(
   final effectiveTitle =
       (title == 'Unknown' || title.trim().isEmpty) ? fileNameWithoutExt : title;
 
-  final newBookName =
-      '${effectiveTitle.length > 20 ? effectiveTitle.substring(0, 20) : effectiveTitle}-${DateTime.now().millisecondsSinceEpoch}'
-          // Strip characters that some WebDAV servers (e.g. Jianguoyun) reject (#989)
-          .replaceAll(RegExp(r'[<>:"/\\|?*#%&@$^+=\[\]{}`~;!]'), '_')
-          .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), '')
-          .trim();
+  final newBookName = buildBookFileStem(effectiveTitle);
 
   final extension = file.path.split('.').last;
 
@@ -532,6 +547,8 @@ Future<void> saveBook(
     provideBook ??= await bookDao.getBookByMd5(md5);
   }
 
+  final previousSourceTxtPath = provideBook?.sourceTxtPath;
+
   Book book = Book(
       id: provideBook != null ? provideBook.id : -1,
       title: provideBook?.title ?? effectiveTitle,
@@ -543,10 +560,28 @@ Future<void> saveBook(
       isDeleted: false,
       rating: provideBook?.rating ?? 0.0,
       md5: md5,
+      splitRuleId: txtInfo != null ? txtInfo.ruleId : provideBook?.splitRuleId,
+      splitSnapshot:
+          txtInfo != null ? txtInfo.snapshot : provideBook?.splitSnapshot,
+      splitMethod:
+          txtInfo != null ? txtInfo.method : provideBook?.splitMethod,
+      sourceTxtPath: txtInfo != null
+          ? (txtInfo.sourceTxtPath ?? provideBook?.sourceTxtPath)
+          : provideBook?.sourceTxtPath,
+      sourceTxtSize: txtInfo != null
+          ? (txtInfo.sourceTxtPath == null
+              ? provideBook?.sourceTxtSize
+              : txtInfo.sourceTxtSize)
+          : provideBook?.sourceTxtSize,
       createTime: provideBook?.createTime ?? DateTime.now(),
       updateTime: DateTime.now());
 
   book.id = await bookDao.insertBook(book);
+  if (book.sourceTxtPath != null &&
+      previousSourceTxtPath != null &&
+      previousSourceTxtPath != book.sourceTxtPath) {
+    await TxtSourceStore.delete(previousSourceTxtPath);
+  }
   AnxToast.show(L10n.of(navigatorKey.currentContext!).serviceImportSuccess);
   await headlessInAppWebView?.dispose();
   headlessInAppWebView = null;
@@ -558,6 +593,7 @@ Future<void> getBookMetadata(
   Book? book,
   String? md5,
   WidgetRef? ref,
+  TxtImportInfo? txtInfo,
 }) async {
   String serverFileName = Server().setTempFile(file);
 
@@ -601,6 +637,7 @@ Future<void> getBookMetadata(
               md5,
               cover,
               provideBook: book,
+              txtInfo: txtInfo,
             );
             ref?.read(bookListProvider.notifier).refresh();
           });
