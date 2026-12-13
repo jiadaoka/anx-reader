@@ -11,7 +11,7 @@ dependencies:
     sdk: flutter
   # 带 ohos 平台的上游实现。fork 把包改名为 file_picker_ohos，这里转出一层，
   # 应用侧继续 import 'package:file_picker/file_picker.dart'。
+  # 源码已 vendor 到 third_party/file_picker_ohos，修了长文件名选文件失败的问题；
+  # 来源与本地改动见该目录的 VENDOR.md。
   file_picker_ohos:
-    git:
-      url: https://gitcode.com/openharmony-sig/fluttertpc_file_picker
-      ref: br_v10.3.8_ohos
+    path: ../file_picker_ohos
