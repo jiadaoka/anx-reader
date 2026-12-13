@@ -66,7 +66,7 @@ Android / Play 的构建走 develop 分支，同样用 0.5.x。
 
 | 包 | 来源 |
 | --- | --- |
-| `file_picker` | 本地 shim `third_party/file_picker` → gitcode `fluttertpc_file_picker` 的 `file_picker_ohos` 10.3.8 |
+| `file_picker` | 本地 shim `third_party/file_picker` → vendor `third_party/file_picker_ohos`（`fluttertpc_file_picker` 10.3.8、`br_v10.3.8_ohos` 源码，修了长文件名选文件失败；见该目录 `VENDOR.md`） |
 | `path_provider` | gitcode `openharmony-tpc/flutter_packages`，分支 `br_path_provider-v2.1.5_ohos` |
 | `shared_preferences` | 同一仓库，分支 `br_shared_preferences-v2.5.4_ohos` |
 | `sqflite` | gitcode `Anxcye/flutter_sqflite`，分支 `br_v2.4.1_ohos` |
@@ -87,13 +87,13 @@ Android / Play 的构建走 develop 分支，同样用 0.5.x。
 几个约束：
 
 - `dependency_overrides` 里必须重复声明 `path_provider` / `shared_preferences` / `sqflite` / `file_picker`：
-  其它包仍按 hosted 约束要求它们，不声明 override 时 pub 不会采用 git 来源。
+  其它包仍按 hosted 约束要求它们，不声明 override 时 pub 不会采用 path / git 来源。
 - `sqflite_ohos`、`sqflite_common`、`sqflite_platform_interface` 必须和 `sqflite` 同源，
   否则 pub 报 "from git is incompatible with from hosted"。
 - `shared_preferences_ohos`、`sqflite_ohos` 作为直接依赖列出：应用不 import 它们，但只有进依赖图，
   flutter 工具才会把它们写进 `GeneratedPluginRegistrant.ets`。
-- `file_picker` 的 fork 把包改名为 `file_picker_ohos`，`third_party/file_picker` 只做一层转出，
-  所以 `lib/` 里的 import 不用改。
+- `file_picker` 的 fork 把包改名为 `file_picker_ohos`，`third_party/file_picker` 转出到 vendor 的
+  `third_party/file_picker_ohos`，所以 `lib/` 里的 import 不用改；vendor 的本地改动见该目录 `VENDOR.md`。
 - pub 拉 `flutter_packages` 会遇到超长路径，需要 `git config --global core.longpaths true`。
 - `flutter_audio_session` 的 fork 里 `example/` 用了 Git LFS，远端缺对象会让 checkout 失败；
   `scripts/build_ohos.ps1` 里设了 `GIT_LFS_SKIP_SMUDGE=1` 绕过（构建不需要 example）。
