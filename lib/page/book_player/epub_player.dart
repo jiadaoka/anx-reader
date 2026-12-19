@@ -18,6 +18,7 @@ import 'package:anx_reader/models/book_style.dart';
 import 'package:anx_reader/models/bookmark.dart';
 import 'package:anx_reader/models/font_model.dart';
 import 'package:anx_reader/models/read_theme.dart';
+import 'package:anx_reader/models/reader_search.dart';
 import 'package:anx_reader/models/reading_rules.dart';
 import 'package:anx_reader/models/scene_illustration.dart';
 import 'package:anx_reader/models/scene_task.dart';
@@ -31,6 +32,7 @@ import 'package:anx_reader/providers/book_toc.dart';
 import 'package:anx_reader/providers/bookmark.dart';
 import 'package:anx_reader/providers/chapter_content_bridge.dart';
 import 'package:anx_reader/providers/current_reading.dart';
+import 'package:anx_reader/providers/reader_search.dart';
 import 'package:anx_reader/providers/scene_illustrations.dart';
 import 'package:anx_reader/service/book_player/book_player_server.dart';
 import 'package:anx_reader/providers/toc_search.dart';
@@ -197,7 +199,8 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
     return text.isEmpty ? null : text;
   }
 
-  void restoreReaderFocus() {    // CEF may still hold GTK/browser focus after a page click dismissed the
+  void restoreReaderFocus() {
+    // CEF may still hold GTK/browser focus after a page click dismissed the
     // menu; release it so arrow keys reach Flutter again.
     webViewController.setBrowserFocus(false);
     webViewController.execute(
@@ -347,6 +350,31 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
     _clearSearchHighlights();
   }
 
+  void clearReaderSearch() {
+    _clearSearchHighlights();
+  }
+
+  void startReaderSearch({
+    required String query,
+    required ReaderSearchSettings settings,
+    required int requestId,
+  }) {
+    final scope = switch (settings.scope) {
+      ReaderSearchScope.full => 'book',
+      ReaderSearchScope.forward => 'forward',
+      ReaderSearchScope.backward => 'backward',
+    };
+    final options = jsonEncode({
+      'scope': scope,
+      'matchCase': !settings.ignoreCase,
+      'matchDiacritics': false,
+      'matchWholeWords': false,
+      'regex': settings.regex,
+      'requestId': requestId,
+    });
+    webViewController.execute('search(${jsonEncode(query)}, $options)');
+  }
+
   void search(String text) {
     final sanitized = text.trim();
     if (sanitized.isEmpty) {
@@ -356,7 +384,7 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
     _clearSearchHighlights();
     ref.read(tocSearchProvider.notifier).start(sanitized);
     webViewController.execute('''
-      search('$sanitized', {
+      search(${jsonEncode(sanitized)}, {
         'scope': 'book',
         'matchCase': false,
         'matchDiacritics': false,
@@ -887,16 +915,48 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
     controller.addJavaScriptHandler(
       handlerName: 'onSearch',
       callback: (args) {
-        Map<String, dynamic> search = args[0];
+        final search = Map<String, dynamic>.from(args[0] as Map);
+        final requestId = (search['requestId'] as num?)?.toInt();
+        if (requestId != null) {
+          final notifier =
+              ref.read(readerSearchProvider(widget.book.id).notifier);
+          if (search['started'] == true) {
+            notifier.onSearchStarted(requestId);
+          } else if (search['process'] != null) {
+            notifier.onSearchProgress(
+              requestId,
+              (search['process'] as num).toDouble(),
+              done: search['done'] == true,
+            );
+          } else if (search['subitems'] != null) {
+            notifier.onSearchResult(
+              requestId,
+              SearchResultModel.fromJson(search),
+            );
+          }
+          return;
+        }
         setState(() {
           final tocSearch = ref.read(tocSearchProvider.notifier);
           if (search['process'] != null) {
-            final progress = search['process'].toDouble();
+            final progress = (search['process'] as num).toDouble();
             tocSearch.updateProgress(progress);
           } else {
             tocSearch.addResult(SearchResultModel.fromJson(search));
           }
         });
+      },
+    );
+    controller.addJavaScriptHandler(
+      handlerName: 'onSearchError',
+      callback: (args) {
+        final search = Map<String, dynamic>.from(args[0] as Map);
+        final requestId = (search['requestId'] as num?)?.toInt();
+        if (requestId == null) return;
+        ref.read(readerSearchProvider(widget.book.id).notifier).onSearchError(
+              requestId,
+              search['message']?.toString() ?? 'search_failed',
+            );
       },
     );
     controller.addJavaScriptHandler(

@@ -2488,7 +2488,12 @@ window.ttsPrev = () => {
 
 window.ttsPrepare = () => reader.view.tts.prepare()
 
-window.clearSearch = () => reader.view.clearSearch()
+let searchToken = 0
+
+window.clearSearch = () => {
+  searchToken++
+  reader.view.clearSearch()
+}
 
 window.search = async (text, opts) => {
   opts == null && (opts = {
@@ -2497,19 +2502,73 @@ window.search = async (text, opts) => {
     'matchDiacritics': false,
     'matchWholeWords': false,
   })
-  const query = text.trim()
-  if (!query) return
+  const requestId = opts.requestId
+  const query = `${text ?? ''}`
+  if (!query.trim()) return
+
+  const token = ++searchToken
+  const isCurrent = () => token === searchToken
+  const emit = (data) => {
+    if (requestId != null) data.requestId = requestId
+    callFlutter('onSearch', data)
+  }
+  const emitError = (message) => {
+    if (requestId == null) return
+    callFlutter('onSearchError', { message, requestId })
+  }
+
+  let range = null
+  try {
+    // The page boundary is fixed at submit time; later page changes do not move it.
+    if (opts.scope === 'forward' || opts.scope === 'backward') {
+      const loc = reader.view.lastLocation
+      const currentIndex = loc?.section?.current ?? reader.index
+      if (!loc?.range || currentIndex == null) {
+        reader.view.clearSearch()
+        emitError('current_page_unavailable')
+        return
+      }
+      range = {
+        mode: opts.scope,
+        index: currentIndex,
+        end: collapse(reader.view.getCFI(currentIndex, loc.range), true),
+      }
+    }
+  } catch (e) {
+    reader.view.clearSearch()
+    emitError('search_failed')
+    return
+  }
+
+  if (opts.regex) {
+    try {
+      new RegExp(query)
+    } catch (e) {
+      reader.view.clearSearch()
+      emitError('invalid_regex')
+      return
+    }
+  }
 
   const index = opts.scope === 'section' ? reader.index : null
 
-  for await (const result of reader.view.search({ ...opts, query, index })) {
-    if (result === 'done') {
-      callFlutter('onSearch', { process: 1.0 })
+  try {
+    if (requestId != null) emit({ started: true })
+    for await (const result of reader.view.search({ ...opts, query, index, range })) {
+      if (!isCurrent()) return
+      if (result === 'done') {
+        emit({ process: 1.0, done: true })
+      }
+      else if ('progress' in result)
+        emit({ process: result.progress })
+      else {
+        emit(result)
+      }
     }
-    else if ('progress' in result)
-      callFlutter('onSearch', { process: result.progress })
-    else {
-      callFlutter('onSearch', result)
+  } catch (e) {
+    if (isCurrent()) {
+      reader.view.clearSearch()
+      emitError('search_failed')
     }
   }
 }

@@ -9,7 +9,7 @@ const makeExcerpt = (strs, { startIndex, startOffset, endIndex, endOffset }) => 
     const match = start === end
         ? start.slice(startOffset, endOffset)
         : start.slice(startOffset)
-            + strs.slice(start + 1, end).join('')
+            + strs.slice(startIndex + 1, endIndex).join('')
             + end.slice(0, endOffset)
     const trimmedStart = normalizeWhitespace(start.slice(0, startOffset)).trimStart()
     const trimmedEnd = normalizeWhitespace(end.slice(endOffset)).trimEnd()
@@ -44,6 +44,40 @@ const simpleSearch = function* (strs, query, options = {}) {
             yield { range, excerpt: makeExcerpt(strs, range) }
         }
     } while (index > -1)
+}
+
+const locateRange = (strs, start, end) => {
+    let startIndex = 0
+    let sum = 0
+    while (startIndex < strs.length && sum + strs[startIndex].length <= start) {
+        sum += strs[startIndex].length
+        startIndex += 1
+    }
+    const startOffset = start - sum
+    let endIndex = startIndex
+    let endSum = sum
+    while (endIndex < strs.length && endSum + strs[endIndex].length < end) {
+        endSum += strs[endIndex].length
+        endIndex += 1
+    }
+    return { startIndex, startOffset, endIndex, endOffset: end - endSum }
+}
+
+const regexSearch = function* (strs, query, options = {}) {
+    const { matchCase } = options
+    const regex = new RegExp(query, matchCase ? 'g' : 'gi')
+    const haystack = strs.join('')
+    let result
+    while ((result = regex.exec(haystack)) !== null) {
+        if (result[0].length === 0) {
+            regex.lastIndex += 1
+            continue
+        }
+        const start = result.index
+        const end = start + result[0].length
+        const range = locateRange(strs, start, end)
+        yield { range, excerpt: makeExcerpt(strs, range) }
+    }
 }
 
 const segmenterSearch = function* (strs, query, options = {}) {
@@ -101,6 +135,7 @@ const segmenterSearch = function* (strs, query, options = {}) {
 }
 
 export const search = (strs, query, options) => {
+    if (options.regex) return regexSearch(strs, query, options)
     const { granularity = 'grapheme', sensitivity = 'base' } = options
     if (!Intl?.Segmenter || granularity === 'grapheme'
     && (sensitivity === 'variant' || sensitivity === 'accent'))
@@ -109,7 +144,7 @@ export const search = (strs, query, options) => {
 }
 
 export const searchMatcher = (textWalker, opts) => {
-    const { defalutLocale, matchCase, matchDiacritics, matchWholeWords } = opts
+    const { defalutLocale, matchCase, matchDiacritics, matchWholeWords, regex } = opts
     return function* (doc, query) {
         const iter = textWalker(doc, function* (strs, makeRange) {
             for (const result of search(strs, query, {
@@ -119,6 +154,7 @@ export const searchMatcher = (textWalker, opts) => {
                 : matchDiacritics && !matchCase ? 'accent'
                 : !matchDiacritics && matchCase ? 'case'
                 : 'base',
+                regex,
             })) {
                 const { startIndex, startOffset, endIndex, endOffset } = result.range
                 result.range = makeRange(startIndex, startOffset, endIndex, endOffset)

@@ -527,13 +527,25 @@ export class View extends HTMLElement {
     for (const { range, excerpt } of matcher(doc, query))
       yield { cfi: this.getCFI(index, range), excerpt }
   }
-  async * #searchBook(matcher, query) {
+  async * #searchBook(matcher, query, range) {
     const { sections } = this.book
     for (const [index, { createDocument }] of sections.entries()) {
       if (!createDocument) continue
-      const doc = await createDocument()
-      const subitems = Array.from(matcher(doc, query), ({ range, excerpt }) =>
-        ({ cfi: this.getCFI(index, range), excerpt }))
+      let subitems = []
+      const include = !range
+        || (range.mode === 'forward' ? index >= range.index : index <= range.index)
+      if (include) {
+        const doc = await createDocument()
+        const matches = Array.from(matcher(doc, query), ({ range: matchRange, excerpt }) =>
+          ({ cfi: this.getCFI(index, matchRange), excerpt }))
+        // A hit belongs to the page where it starts; the visible range end is the page boundary.
+        subitems = range && index === range.index
+          ? matches.filter(({ cfi }) => {
+              const cmp = CFI.compare(CFI.collapse(cfi), range.end)
+              return range.mode === 'forward' ? cmp >= 0 : cmp < 0
+            })
+          : matches
+      }
       const progress = (index + 1) / sections.length
       yield { progress }
       if (subitems.length) yield { index, subitems }
@@ -543,12 +555,12 @@ export class View extends HTMLElement {
     console.log('search', opts)
     this.clearSearch()
     const { searchMatcher } = await import('./search.js')
-    const { query, index } = opts
+    const { query, index, range } = opts
     const matcher = searchMatcher(textWalker,
       { defaultLocale: this.language, ...opts })
     const iter = index != null
       ? this.#searchSection(matcher, query, index)
-      : this.#searchBook(matcher, query)
+      : this.#searchBook(matcher, query, range)
 
     const list = []
     this.#searchResults.set(index, list)

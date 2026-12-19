@@ -868,6 +868,28 @@ class Prefs extends ChangeNotifier {
     prefs.setString('lastAutoSummaryTimestamp_$bookId', time.toIso8601String());
   }
 
+  List<String> getReaderSearchHistory(int bookId) {
+    final raw = prefs.getString('readerSearchHistory_$bookId');
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded.whereType<String>().toList(growable: false);
+      }
+    } catch (_) {
+      return const [];
+    }
+    return const [];
+  }
+
+  void setReaderSearchHistory(int bookId, List<String> history) {
+    if (history.isEmpty) {
+      prefs.remove('readerSearchHistory_$bookId');
+      return;
+    }
+    prefs.setString('readerSearchHistory_$bookId', jsonEncode(history));
+  }
+
   set autoAdjustReadingTheme(bool status) {
     prefs.setBool('autoAdjustReadingTheme', status);
     notifyListeners();
