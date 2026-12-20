@@ -1,12 +1,10 @@
 import 'package:anx_reader/l10n/generated/L10n.dart';
-import 'package:anx_reader/page/settings_page/subpage/chapter_split_rules_page.dart';
 import 'package:anx_reader/widgets/reading_page/more_settings/other_settings.dart';
 import 'package:anx_reader/widgets/reading_page/more_settings/reading_settings.dart';
 import 'package:anx_reader/widgets/reading_page/more_settings/style_settings.dart';
 import 'package:anx_reader/widgets/settings/settings_section.dart';
 import 'package:anx_reader/widgets/settings/settings_tile.dart';
 import 'package:anx_reader/widgets/settings/settings_title.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -29,19 +27,6 @@ class _ReadingSettingsState extends ConsumerState<ReadingSettings> {
       ]),
       SettingsSection(title: Text(L10n.of(context).readingPageOther), tiles: [
         CustomSettingsTile(child: OtherSettings()),
-      ]),
-      SettingsSection(title: Text(L10n.of(context).eBookProcess), tiles: [
-        SettingsTile.navigation(
-          leading: const Icon(Icons.format_list_numbered),
-          title: Text(L10n.of(context).tocParsing),
-          onPressed: (_) {
-            Navigator.of(context).push(
-              CupertinoPageRoute(
-                builder: (context) => const ChapterSplitRulesPage(),
-              ),
-            );
-          },
-        ),
       ]),
     ]);
   }

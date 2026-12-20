@@ -4,15 +4,30 @@ import 'package:anx_reader/service/chapter_split_rule_store.dart';
 import 'package:anx_reader/widgets/common/container/filled_container.dart';
 import 'package:flutter/material.dart';
 
-/// 规则库：全部规则单列展示，可启停、拖动排序、逐行编辑。
-class ChapterSplitRulesPage extends StatefulWidget {
+/// 独立的目录解析设置页，规则库直接作为内容展示。
+class ChapterSplitRulesPage extends StatelessWidget {
   const ChapterSplitRulesPage({super.key});
 
   @override
-  State<ChapterSplitRulesPage> createState() => _ChapterSplitRulesPageState();
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(L10n.of(context).tocParsing),
+      ),
+      body: const ChapterSplitRulesView(),
+    );
+  }
 }
 
-class _ChapterSplitRulesPageState extends State<ChapterSplitRulesPage> {
+/// 规则库：全部规则单列展示，可启停、拖动排序、逐行编辑。
+class ChapterSplitRulesView extends StatefulWidget {
+  const ChapterSplitRulesView({super.key});
+
+  @override
+  State<ChapterSplitRulesView> createState() => _ChapterSplitRulesViewState();
+}
+
+class _ChapterSplitRulesViewState extends State<ChapterSplitRulesView> {
   List<ChapterSplitRule> _rules = const [];
 
   @override
@@ -73,39 +88,41 @@ class _ChapterSplitRulesPageState extends State<ChapterSplitRulesPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(L10n.of(context).tocParsing),
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: ReorderableListView.builder(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-              itemCount: _rules.length,
-              onReorder: _onReorder,
-              itemBuilder: (context, index) {
-                final rule = _rules[index];
-                return _buildRuleRow(context, rule, index);
-              },
+    return Column(
+      children: [
+        Expanded(
+          child: ReorderableListView.builder(
+            header: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: Text(
+                L10n.of(context).chapterSplitting,
+                style: TextStyle(color: Theme.of(context).primaryColor),
+              ),
             ),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            itemCount: _rules.length,
+            onReorder: _onReorder,
+            itemBuilder: (context, index) {
+              final rule = _rules[index];
+              return _buildRuleRow(context, rule, index);
+            },
           ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-              child: SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _onAddRule,
-                  icon: const Icon(Icons.add_circle_outline),
-                  label: Text(L10n.of(context).tocRuleNew),
-                ),
+        ),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _onAddRule,
+                icon: const Icon(Icons.add_circle_outline),
+                label: Text(L10n.of(context).tocRuleNew),
               ),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 

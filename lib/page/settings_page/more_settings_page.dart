@@ -10,6 +10,7 @@ import 'package:anx_reader/page/settings_page/reading_page_buttons.dart';
 import 'package:anx_reader/page/settings_page/scene_image.dart';
 import 'package:anx_reader/page/settings_page/settings_page.dart';
 import 'package:anx_reader/page/settings_page/storege.dart';
+import 'package:anx_reader/page/settings_page/subpage/chapter_split_rules_page.dart';
 import 'package:anx_reader/page/settings_page/sync.dart';
 import 'package:anx_reader/page/settings_page/translate.dart';
 import 'package:anx_reader/utils/env_var.dart';
@@ -92,7 +93,14 @@ class _SubMoreSettingsState extends State<SubMoreSettings> {
                   L10n.of(context).downloadFonts,
                   L10n.of(context).readingPageStyle,
                   L10n.of(context).readingPageOther,
-                  L10n.of(context).tocParsing,
+                ],
+              },
+              {
+                "title": L10n.of(context).tocParsing,
+                "icon": Icons.format_list_numbered,
+                "sections": const ChapterSplitRulesView(),
+                "subtitles": [
+                  L10n.of(context).chapterSplitting,
                 ],
               },
               {
