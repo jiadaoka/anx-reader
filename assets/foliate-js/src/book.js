@@ -2,6 +2,8 @@ console.log('book.js')
 console.log('AnxUA', navigator.userAgent)
 
 import './view.js'
+import { buildTOCWithProgress } from './progress.js'
+import { fetchBook } from './book-source.js'
 import { FootnoteHandler } from './footnotes.js'
 import { Overlayer } from './overlayer.js'
 import { collapse, compare, fromRange, toRange } from './epubcfi.js'
@@ -1031,6 +1033,7 @@ const getView = async file => {
   }
   else if (await isPDF(file)) {
     isPdf = true;
+    if (!window.pdfjsLib) await window.loadPdfJs()
     const { makePDF } = await import('./pdf.js')
     book = await makePDF(file)
   }
@@ -1551,8 +1554,6 @@ class Reader {
     this.view.addEventListener('doctouchend', this.#onTouchEnd.bind(this))
 
     setStyle()
-    if (!cfi)
-      this.view.renderer.next()
     this.setView(this.view)
     await this.view.init({ lastLocation: cfi })
 
@@ -2103,37 +2104,9 @@ class Reader {
   }
 
   get toc() {
-    const sectionFractions = this.view.getSectionFractions()
-    const currentHref = this.view.lastLocation?.tocItem?.href.split('#')[0] ?? 'Not Found'
-    let currentChapterIndex = sectionFractions.findIndex(s => s.href === currentHref)
-    if (currentChapterIndex === -1) {
-      currentChapterIndex = 0;
-    }
-    const currentSectionStart = sectionFractions[currentChapterIndex]?.fraction || 0
-    const nextSectionStart = sectionFractions[currentChapterIndex + 1]?.fraction || 1
-    const currentSectionPages = this.view.lastLocation?.chapterLocation.total || 1
-
-    const totalPages = currentSectionPages / (nextSectionStart - currentSectionStart)
-
-    const getFractionByHref = (href) => {
-      if (!href) return 0;
-      href = href.split('#')[0]
-      const section = sectionFractions.find(s => s.href === href)
-      return section ? section.fraction : 0
-    }
-
-    const buildItems = (item, level) => {
-      return item?.map(item => ({
-        label: item.label,
-        href: item.href,
-        id: item.id,
-        level,
-        startPercentage: getFractionByHref(item.href),
-        startPage: Math.ceil(getFractionByHref(item.href) * totalPages),
-        subitems: buildItems(item.subitems, level + 1)
-      })) || [];
-    }
-    return buildItems(this.view.book.toc, 1)
+    return buildTOCWithProgress(
+      this.view.book.toc, this.view.getSectionFractions(), this.view.lastLocation
+    )
   }
 }
 
@@ -2976,7 +2949,6 @@ var initialCfi = JSON.parse(urlParams.get('initialCfi'))
 var style = JSON.parse(urlParams.get('style'))
 var readingRules = JSON.parse(urlParams.get('readingRules'))
 
-fetch(url)
-  .then(res => res.blob())
-  .then(blob => open(new File([blob], new URL(url, window.location.origin).pathname), initialCfi))
+fetchBook(url)
+  .then(file => open(file, initialCfi))
   .catch(e => console.error(e))
